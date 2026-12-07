@@ -47,6 +47,70 @@ describe("telescope", function()
         eq({ "default", "opts" }, called_order)
       end)
     end)
+
+    describe("entry_adder", function()
+      it("preserves buffer line count and entries when descending entry contains newlines", function()
+        local actions = require "telescope.actions"
+        local finders = require "telescope.finders"
+        local sorters = require "telescope.sorters"
+
+        local completed = false
+        local p = picker.new {
+          sorting_strategy = "descending",
+          finder = finders.new_table { results = { "alpha", "beta\ngamma", "delta", "epsilon" } },
+          sorter = sorters.get_generic_fuzzy_sorter(),
+        }
+        p:register_completion_callback(function()
+          completed = true
+        end)
+        p:find()
+
+        assert(
+          vim.wait(1000, function()
+            return completed
+          end),
+          "picker did not complete"
+        )
+
+        local line_count = vim.api.nvim_buf_line_count(p.results_bufnr)
+        eq(p.max_results, line_count)
+
+        local tail = vim.api.nvim_buf_get_lines(p.results_bufnr, line_count - 4, line_count, false)
+        eq({ "  epsilon", "  delta", "  beta | gamma", "> alpha" }, tail)
+
+        actions.close(p.prompt_bufnr)
+      end)
+
+      it("clamps cursor position when max_results is smaller than results window height", function()
+        local actions = require "telescope.actions"
+        local finders = require "telescope.finders"
+        local sorters = require "telescope.sorters"
+
+        local completed = false
+        local p = picker.new {
+          sorting_strategy = "descending",
+          finder = finders.new_table { results = { "one", "two" } },
+          sorter = sorters.get_generic_fuzzy_sorter(),
+        }
+        p.__scrolling_limit = 3
+        p:register_completion_callback(function()
+          completed = true
+        end)
+        p:find()
+
+        assert(
+          vim.wait(1000, function()
+            return completed
+          end),
+          "picker did not complete"
+        )
+
+        local cursor = vim.api.nvim_win_get_cursor(p.results_win)
+        eq(3, cursor[1])
+
+        actions.close(p.prompt_bufnr)
+      end)
+    end)
   end)
 
   describe("Sorters", function()

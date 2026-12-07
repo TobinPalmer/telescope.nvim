@@ -1293,23 +1293,24 @@ function Picker:entry_adder(index, entry, _, insert)
   end
 
   local set_ok, msg = pcall(api.nvim_buf_set_lines, self.results_bufnr, row, row + offset, false, { display })
+  -- This pretty much only fails when people leave newlines in their results.
+  --  So we'll clean it up for them if it fails.
+  if not set_ok and display:find "\n" then
+    display = display:gsub("\n", " | ")
+    set_ok, msg = pcall(api.nvim_buf_set_lines, self.results_bufnr, row, row + offset, false, { display })
+  end
+
   if set_ok then
     if display_highlights then
       self.highlighter:hi_display(row, prefix, display_highlights)
     end
     self:update_prefix(entry, row)
     self:highlight_one_row(self.results_bufnr, self:_get_prompt(), display, row)
-  end
-
-  if not set_ok then
+  else
     log.debug("Failed to set lines...", msg)
-  end
-
-  -- This pretty much only fails when people leave newlines in their results.
-  --  So we'll clean it up for them if it fails.
-  if not set_ok and display:find "\n" then
-    display = display:gsub("\n", " | ")
-    api.nvim_buf_set_lines(self.results_bufnr, row, row + 1, false, { display })
+    if insert and self.sorting_strategy == "descending" then
+      pcall(api.nvim_buf_set_lines, self.results_bufnr, 0, 0, false, { "" })
+    end
   end
 end
 
@@ -1461,9 +1462,13 @@ function Picker:get_result_completor(results_bufnr, _, prompt, status_updater)
     self.sorter:_finish(prompt)
 
     if self.sorting_strategy == "descending" then
-      local visible_result_rows = api.nvim_win_get_height(self.results_win)
-      api.nvim_win_set_cursor(self.results_win, { self.max_results - visible_result_rows, 1 })
-      api.nvim_win_set_cursor(self.results_win, { self.max_results, 1 })
+      local line_count = api.nvim_buf_line_count(results_bufnr)
+      local last_line = math.min(self.max_results, line_count)
+      if last_line > 0 then
+        local visible_result_rows = api.nvim_win_get_height(self.results_win)
+        api.nvim_win_set_cursor(self.results_win, { math.max(1, last_line - visible_result_rows), 1 })
+        api.nvim_win_set_cursor(self.results_win, { last_line, 1 })
+      end
     else
       api.nvim_win_set_cursor(self.results_win, { 1, 0 })
     end
